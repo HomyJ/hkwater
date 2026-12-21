@@ -1,0 +1,49 @@
+import { useEffect, useMemo, useState } from "react";
+import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CloudRain, Database, Gauge, Info, Layers3, RefreshCw, Waves } from "lucide-react";
+import { INDIVIDUAL_STORAGE_DATA, RainfallPoint, RAINFALL_DATA, StorageSnapshot } from "@/lib/waterData";
+
+type ChartPoint = { date: string; storage: number | null; rain: number };
+const fmt = (value: number | null | undefined, digits = 1) => value == null || Number.isNaN(value) ? "—" : value.toLocaleString("zh-HK", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+const dateLabel = (date: string) => date.replace(/-/g, "/");
+
+export default function Home() {
+  const [snapshots, setSnapshots] = useState<StorageSnapshot[]>([]);
+  const [rainfall, setRainfall] = useState<RainfallPoint[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState("__all__");
+  const [fromIndex, setFromIndex] = useState(0);
+  const [toIndex, setToIndex] = useState(0);
+  const [showRain, setShowRain] = useState(true);
+  const [showStorage, setShowStorage] = useState(true);
+
+  const load = () => { setLoading(true); Promise.all([fetch(INDIVIDUAL_STORAGE_DATA).then(r => r.json()), fetch(RAINFALL_DATA).then(r => r.json())]).then(([s, r]) => { setSnapshots(s); setRainfall(r); setFromIndex(0); setToIndex(Math.max(0, s.length - 1)); }).finally(() => setLoading(false)); };
+  useEffect(load, []);
+
+  const dates = useMemo(() => snapshots.map(s => s.date), [snapshots]);
+  const fromDate = dates[fromIndex] ?? "2019-01-16";
+  const toDate = dates[toIndex] ?? dates.at(-1) ?? "2026-12-16";
+  const names = useMemo(() => { const set = new Set<string>(); snapshots.forEach(s => s.rows.forEach(r => set.add(r.name))); return [...set]; }, [snapshots]);
+  const selectedLabel = selected === "__all__" ? "所有水塘總計" : selected;
+  const filteredRain = useMemo(() => rainfall.filter(r => r.date >= fromDate && r.date <= toDate), [rainfall, fromDate, toDate]);
+  const chartData = useMemo<ChartPoint[]>(() => {
+    const byDate = new Map(snapshots.map(s => [s.date, s.rows]));
+    return filteredRain.map(r => {
+      const rows = byDate.get(r.date) ?? [];
+      const value = selected === "__all__" ? rows.reduce((sum, x) => sum + x.storage, 0) : rows.find(x => x.name === selected)?.storage ?? null;
+      return { date: r.date, storage: rows.length ? value : null, rain: r.rain };
+    });
+  }, [filteredRain, selected, snapshots]);
+  const storageValues = chartData.map(d => d.storage).filter((v): v is number => v != null);
+  const current = storageValues.at(-1) ?? null, high = storageValues.length ? Math.max(...storageValues) : null, low = storageValues.length ? Math.min(...storageValues) : null;
+  const change = storageValues.length > 1 ? storageValues.at(-1)! - storageValues[0] : null;
+  const rainfallTotal = filteredRain.reduce((sum, x) => sum + x.rain, 0);
+
+  const setRange = (side: "from" | "to", value: number) => { if (side === "from") setFromIndex(Math.min(value, toIndex)); else setToIndex(Math.max(value, fromIndex)); };
+  return <main className="app-shell">
+    <header className="masthead"><div className="eyebrow"><span className="dot" />香港水文資料庫　/　檔案索引 02</div><div className="masthead-row"><div><h1>水塘存水量<br/><em>×</em> 降雨量</h1><p className="lede">把香港的水，放回時間裡看。</p></div><div className="date-stamp"><span>資料版本</span><strong>2026.12.17</strong><small>WATER / RAIN / HK</small></div></div></header>
+    <section className="content-grid"><div className="main-column"><div className="chart-heading"><div><div className="section-kicker">BI-WEEKLY STORAGE / DAILY RAINFALL</div><h2>{selectedLabel}</h2></div><button className="refresh" onClick={load}><RefreshCw size={14} className={loading?"spin":""}/> {loading?"更新中":"刷新資料"}</button></div><div className="chart-card"><div className="chart-meta"><button className={showStorage?"legend-row":"legend-row off"} onClick={() => setShowStorage(!showStorage)}><i className="swatch water"/>存水量 <b>雙週</b></button><button className={showRain?"legend-row":"legend-row off"} onClick={() => setShowRain(!showRain)}><i className="swatch rain"/>雨量 <b>每日</b></button></div><div className="chart-wrap">{loading ? <div className="empty"><RefreshCw className="spin"/>正在讀取官方資料…</div> : <ResponsiveContainer width="100%" height="100%"><ComposedChart data={chartData} margin={{top:12,right:20,left:0,bottom:4}}><CartesianGrid strokeDasharray="2 5" vertical={false} stroke="#dfe7e7"/><XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={48} tick={{fill:"#6e8187",fontSize:11}} tickFormatter={dateLabel}/><YAxis yAxisId="storage" tickLine={false} axisLine={false} tick={{fill:"#6e8187",fontSize:11}} width={46} tickFormatter={v => `${v}`}/><YAxis yAxisId="rain" orientation="right" tickLine={false} axisLine={false} tick={{fill:"#6e8187",fontSize:11}} width={46} tickFormatter={v => `${v}`}/><Tooltip contentStyle={{border:"1px solid #dbe6e5",borderRadius:8,boxShadow:"0 8px 30px #123b5d18",fontSize:12}} labelStyle={{color:"#123b5d",fontWeight:700}} labelFormatter={v => `日期 ${v}`} formatter={(v: any, name: any) => [name === "storage" ? `${fmt(v)} 百萬立方米` : `${fmt(v)} 毫米`, name === "storage" ? "存水量" : "每日雨量"]}/>{showStorage && <Area isAnimationActive={false} yAxisId="storage" type="monotone" dataKey="storage" stroke="#35A7A0" fill="#35A7A0" fillOpacity={0.10} strokeWidth={2.5} dot={false} connectNulls/>}{showRain && <Line isAnimationActive={false} yAxisId="rain" type="monotone" dataKey="rain" stroke="#E77A52" strokeWidth={1.5} dot={false} connectNulls/>}</ComposedChart></ResponsiveContainer>}</div><div className="axis-note"><span>存水量・百萬立方米</span><span>每日降雨量・毫米</span></div></div><section className="control-rail"><div className="rail-label"><Layers3 size={16} />探索條件</div><div className="control-group reservoir-picker"><label>水塘選擇</label><select value={selected} onChange={e => setSelected(e.target.value)}><option value="__all__">所有水塘總計</option>{names.map(name => <option key={name} value={name}>{name}</option>)}</select></div><div className="control-group timeline-control"><label>時間範圍 <strong>{fromDate} → {toDate}</strong></label><div className="range-wrap"><span className="range-line"/><input aria-label="開始日期" type="range" min="0" max={Math.max(0, dates.length - 1)} value={fromIndex} onChange={e => setRange("from", Number(e.target.value))}/><input aria-label="結束日期" type="range" min="0" max={Math.max(0, dates.length - 1)} value={toIndex} onChange={e => setRange("to", Number(e.target.value))}/></div><div className="range-caption"><span>2019-01-16</span><span>拖曳兩端選擇起訖日期</span><span>2026-12-16</span></div></div></section><div className="stats"><Stat icon={<Gauge/>} label="目前值" value={current == null ? "—" : `${fmt(current)} 百萬立方米`} note="選定水塘・最後可用值"/><Stat icon={<Waves/>} label="期間最高" value={high == null ? "—" : `${fmt(high)} 百萬立方米`} note="選定期間"/><Stat icon={<Database/>} label="期間最低" value={low == null ? "—" : `${fmt(low)} 百萬立方米`} note="選定期間"/><Stat icon={<CloudRain/>} label="期間雨量" value={`${fmt(rainfallTotal)} 毫米`} note="天文台每日雨量合計"/></div></div></section>
+    <footer><span><Info size={13}/> 存水量與雨量均來自指定 DATA.GOV.HK 資料集；水塘序列按雙週日期，雨量保留每日數值。</span><span>香港水務署・香港天文台</span></footer>
+  </main>;
+}
+function Stat({icon,label,value,note}:{icon:React.ReactNode;label:string;value:string;note:string}) { return <div className="stat"><div className="stat-top">{icon}<span>{label}</span></div><strong>{value}</strong><small>{note}</small></div>; }
