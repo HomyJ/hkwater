@@ -47,12 +47,17 @@ export default function Home() {
   const filteredRain = useMemo(() => rainfall.filter(r => r.date >= fromDate && r.date <= toDate), [rainfall, fromDate, toDate]);
   const chartData = useMemo<ChartPoint[]>(() => {
     const byDate = new Map(snapshots.map(s => [s.date, s.rows]));
-    return filteredRain.map(r => {
-      const rows = byDate.get(r.date) ?? [];
+    const rainByDate = new Map(filteredRain.map(r => [r.date, r.rain]));
+    const chartDates = [...new Set([
+      ...filteredRain.map(r => r.date),
+      ...dates.filter(date => date >= fromDate && date <= toDate),
+    ])].sort();
+    return chartDates.map(date => {
+      const rows = byDate.get(date) ?? [];
       const value = selected === "__all__" ? rows.reduce((sum, x) => sum + x.storage, 0) : rows.find(x => x.name === selected)?.storage ?? null;
-      return { date: r.date, storage: rows.length ? value : null, rain: r.rain };
+      return { date, storage: rows.length ? value : null, rain: rainByDate.get(date) ?? 0 };
     });
-  }, [filteredRain, selected, snapshots]);
+  }, [dates, filteredRain, fromDate, selected, snapshots, toDate]);
   const storageValues = chartData.map(d => d.storage).filter((v): v is number => v != null);
   const current = storageValues.at(-1) ?? null, high = storageValues.length ? Math.max(...storageValues) : null, low = storageValues.length ? Math.min(...storageValues) : null;
   const change = storageValues.length > 1 ? storageValues.at(-1)! - storageValues[0] : null;
