@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: update-official-data
@@ -39,3 +40,8 @@ jobs:
           git add client/public/data/individual-storage.json client/public/data/daily-rainfall-hko.json
           git commit -m "Update official water and rainfall data"
           git push
+
+      - name: Trigger GitHub Pages deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run deploy.yml --ref main
